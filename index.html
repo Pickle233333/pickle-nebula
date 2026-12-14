@@ -160,12 +160,15 @@ button,.external-chat{touch-action:manipulation;-webkit-tap-highlight-color:tran
 #audioToggle[aria-pressed=true]{border-color:transparent;background:none;color:#ffffff96}
 #audioToggle:hover,#audioToggle:focus-visible{color:white;border-color:#ffffff55}
 body.opening #audioToggle{animation:appearAudio .35s ease both}
+#audioToggle[data-waiting=true] svg path+path{animation:awaitGesture 1.65s ease-in-out infinite}
+@keyframes awaitGesture{0%,100%{opacity:1}50%{opacity:.38}}
+@media(prefers-reduced-motion:reduce){#audioToggle[data-waiting=true] svg path+path{animation:none}}
 @keyframes appearAudio{from{opacity:0}to{opacity:1}}
 </style>
 <link rel="manifest" href="./manifest.webmanifest"><link rel="apple-touch-icon" href="./touch.png"><link rel="icon" href="./icon-192.png"></head>
 <body class="opening">
-<div id="origin" role="button" aria-label="开启声音或跳过开场"></div>
-<button id="audioToggle" type="button" aria-label="开启声音" hidden></button>
+<div id="origin" role="img" aria-label="正在播放星云开场动画"></div>
+<button id="audioToggle" type="button" aria-label="静音" aria-pressed="true" hidden></button>
 <header id="head">
 <button data-a="home" class="brand" aria-label="返回星云" title="返回星云">
 <svg width="40" height="40" viewBox="0 0 40 40" fill="none" aria-hidden="true">
@@ -340,22 +343,23 @@ const originStory=(()=>{
  return {motion,phase,burst,end,contacts}
 })();
 // First touch can start audio on browsers that require a gesture.
-let inOpening=false,openingTime=0,openingLast=0;
+let inOpening=false,openingTime=0,openingLast=0,softOpening=false;
 function playOpening(replay=false){
  const cover=$('#origin');
- if(!cover||!cover.addEventListener)return;
- if(!replay&&(openLogin||window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches)){endOpening();return}
+ if(inOpening||!cover||!cover.addEventListener)return;
+ if(!replay&&openLogin){endOpening();return}
+ softOpening=!!window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
  if(replay){closePanel();go('home');category=-1;refresh();graph.reset()}
  openingTime=0;openingLast=0;inOpening=true;
  document.body.classList.add('opening');cover.hidden=false;
- for(const s of ['#head','footer','#stars'])$(s).inert=true;
+ for(const s of ['#head','#universe','#page','#pop','#shade'])$(s).inert=true;
 
  cover.onclick=openingSound.tap;openingSound.begin(replay);
 }
 function endOpening(){
  openingSound.stop();$('#audioToggle').hidden=true;
  inOpening=false;document.body.classList.remove('opening');$('#origin').hidden=true;
- for(const s of ['#head','footer','#stars'])$(s).inert=false;
+ for(const s of ['#head','#universe','#page','#pop','#shade'])$(s).inert=false;
  document.body.style.removeProperty?.('--reveal');graph.reset();graph.draw()
 }
 function openingFrame(timestamp,field,paint){
@@ -366,8 +370,8 @@ function openingFrame(timestamp,field,paint){
  const t=openingTime,stage=originStory.phase(t);
  if(stage.stage==='space'){endOpening();return true}
 
- if(stage.stage==='ball')paint(field.orb(t));
- if(stage.stage==='burst')paint(field.draw(1,stage.progress));
+ if(stage.stage==='ball')paint(field.orb(t,softOpening));
+ if(stage.stage==='burst')paint(field.draw(1,stage.progress,softOpening));
  document.body.style.setProperty('--reveal',stage.hud);
  return true
 }
@@ -421,12 +425,17 @@ function makeOpeningAudio(rate=32000){
 }
 const openingSound=(()=>{
  let ctx,buffer,source,off=false,activated=false,base=0,buzzAt=0;
- const key='nebula-intro-mute-1';
- try{off=localStorage.getItem(key)==='1'}catch{}
+ // Start every visit with sound enabled. A mute only lasts for this page.
  const live=()=>!!source&&!off&&ctx?.state==='running';
  function icon(){
   const btn=$('#audioToggle');if(!btn)return;
-  let yes=live(),label=yes?'静音':'开启声音';
+  const yes=!off,label=yes?'静音':'开启声音';
+  const waiting=yes&&!btn.hidden&&!live();
+  btn.dataset.waiting=String(waiting);
+  const cover=$('#origin');
+  cover.setAttribute('aria-label',waiting?'轻触画面播放声音':'正在播放星云开场动画');
+  cover.setAttribute('role',waiting?'button':'img');
+  cover.style.cursor=waiting?'pointer':'default';
   btn.title=label;btn.setAttribute('aria-label',label);btn.setAttribute('aria-pressed',String(yes));
   btn.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" width="20" height="20" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3z"/>'+(yes?'<path d="M15 8a6 6 0 0 1 0 8M18 5a10 10 0 0 1 0 14"/>':'<path d="m16 10 5 5m0-5-5 5"/>')+'</svg>'
  }
@@ -458,24 +467,27 @@ const openingSound=(()=>{
     ctx.onstatechange=()=>{if(ctx.state==='running')start();icon()}
    }
    if(ctx.state==='running')start();
-   else if(user)ctx.resume().then(start).catch(icon);
+   else ctx.resume().then(start).catch(icon);
   }catch{}
   icon()
  }
  function enable(){
-  off=false;try{localStorage.removeItem(key)}catch{}
-  if(openingTime>=originStory.burst-.04){openingTime=0;openingLast=0;buzzAt=0;document.body.style.setProperty('--reveal','0');stop()}
+  off=false;
   unlock(true)
  }
  function begin(replay){
   stop();buzzAt=0;
   const btn=$('#audioToggle');
   btn.hidden=!(window.AudioContext||window.webkitAudioContext);
-  btn.onclick=e=>{e.stopPropagation();if(live()){off=true;try{localStorage.setItem(key,'1')}catch{} stop();icon()}else enable()};
+  btn.onclick=e=>{
+   e.stopPropagation();
+   if(off)enable();
+   else{off=true;stop();icon()}
+  };
   unlock(replay||!!(window.navigator?.userActivation?.isActive))
  }
  function tap(){
-  if(!live()&&!off&&(window.AudioContext||window.webkitAudioContext))enable();else endOpening()
+  if(inOpening&&!live()&&!off&&(window.AudioContext||window.webkitAudioContext))unlock(true)
  }
  function tick(t){
   if(live())t=Math.min(originStory.end,Math.max(t-.04,ctx.currentTime-base));
@@ -670,15 +682,16 @@ function createField(){
  }
  }
   
- function orb(t){
+ function orb(t,soft=false){
   if(!layer)return null;
   layer.fill(0);
   const pose=originStory.motion(t),{x,y,impact,p,depth,alpha,charge,speed}=pose;
-  const w=width,h=height,S=Math.min(w,h),cx=w*(.5+x*Math.min(1,1.83*h/w)),cy=h*.5+S*y;
+  const travel=soft?.12:1;
+  const w=width,h=height,S=Math.min(w,h),cx=w*(.5+travel*x*Math.min(1,1.83*h/w)),cy=h*.5+S*y*travel;
   const r=clamp(S*.033,10*ratio,34*ratio)*(.68+.32*alpha)*depth*(1+.15*p-.49*charge);
   const squish=(1+impact*.125-speed*.035),rx=r*squish,ry=r/squish;
   // A tapered trail of particles follows the arc of the moving sphere.
-  for(let j=1;j<=76;j++){
+  for(let j=1;!soft&&j<=76;j++){
    let f=j/76,old=originStory.motion(t-(.008+.16*f)*(1-.62*p));
    const px=w*(.5+old.x*Math.min(1,1.83*h/w)),py=h*.5+S*old.y;
    let a=j*2.399,off=f*r*1.1;
@@ -748,9 +761,9 @@ function createField(){
   }
  }
 
- function draw(age=1,birth=1){
+ function draw(age=1,birth=1,soft=false){
  if(!layer||!cloud)return null;
- const forming=birth<1,spread=1-(1-birth)**3, reveal=clamp((birth-.07)/.62,0,1), settle=reveal*reveal*(3-2*reveal);
+ const forming=birth<1,spread=soft?1:1-(1-birth)**3, reveal=clamp((birth-.07)/.62,0,1), settle=reveal*reveal*(3-2*reveal);
  if(forming){for(let i=0;i<sky.length;i++)layer[i]=sky[i]*settle}else layer.set(sky);
  const [a,b,c,d]=q;
  let xx=1-2*(c*c+d*d),xy=2*(b*c-a*d),xz=2*(b*d+a*c);
@@ -760,7 +773,7 @@ function createField(){
  const cx=width*.5,cy=height*.50,dist=3.05,k=R*mag,rad=Math.sqrt(ratio)*clamp(mag**.35,.8,1.7);
  if(dust)for(let i=0;i<cloud.length;i+=5){
  let x=cloud[i],y=cloud[i+1],z=cloud[i+2];
- if(forming){
+ if(forming&&!soft){
    const seed=(i*16807%997)/997,r=.019*(1-spread)+spread*(1+(.2+seed*.68)*sin(birth*pi)*(1-birth));
    const angle=(1-spread)*(-1.77+.62*seed),m=cos(angle),n=sin(angle);
    const vx=x*m-y*n,vy=y*m+x*n;
@@ -769,7 +782,7 @@ function createField(){
  const nz=zx*x+zy*y+zz*z;
  let p=dist/(dist-nz),u=cx+k*(xx*x+xy*y+xz*z)*p,v=cy+k*(yx*x+yy*y+yz*z)*p;
  if(u<0||u>=width||v<0||v>=height)continue;
- const lum=cloud[i+3]*p*p*rad*fillRate*(forming?.46+.54*spread+sin(birth*pi)*.87:1);
+ const lum=cloud[i+3]*p*p*rad*fillRate*(soft?settle:forming?.46+.54*spread+sin(birth*pi)*.87:1);
  point(u,v,lum*1.9);
  if(cloud[i+4])bloom(u,v,Math.max(2,Math.ceil(4.5*p*rad)),lum*.39)
  }
@@ -796,7 +809,7 @@ function createField(){
  if(primary)bloom(x,y,r*19,gain*(a.main?76:51),0);
  spark(x,y,r,gain,a.main?2:a.hub?1:0)
  }
- if(forming)flare(birth,cx,cy);
+ if(forming&&!soft)flare(birth,cx,cy);
  return finish()
  }
  function pick(x,y,touch=false){
@@ -1571,7 +1584,7 @@ async function action(cmd,el){
  case 'assistant':chatUI($('#ask')?.value||'');break;
  case 'mobileTips':mobileTips();break;
  case 'origin':playOpening(true);break;
- case 'help':modal('操作说明','<p>轻触开场画面可启用声音，再点可跳过。右下角喇叭可以切换静音。按 Esc 跳过，右上角菜单可重播。按住鼠标拖动，横向或纵向翻转星云。滚动滚轮缩放，双击空白处回到初始视角。手机可单指旋转，双指缩放。</p><p>亮星可以点击。大颗星代表星群，小颗星对应一条记录。点击左下角的星群名称或按 Esc 回到全景。星尘只用于表现空间深度。</p><p>顶部的图标依次是同步中心、搜索、知识库、我的状态、菜单和新建。首次使用可从云朵图标导入聊天。新建可记录身体、学习或压力。</p>');break;
+ case 'help':modal('操作说明','<p>开场动画会完整播放。声音默认开启，若未听到声音，轻触画面即可。右下角喇叭可切换静音，右上角菜单可重播开场。按住鼠标拖动，横向或纵向翻转星云。滚动滚轮缩放，双击空白处回到初始视角。手机可单指旋转，双指缩放。</p><p>亮星可以点击。大颗星代表星群，小颗星对应一条记录。点击左下角的星群名称或按 Esc 回到全景。星尘只用于表现空间深度。</p><p>顶部的图标依次是同步中心、搜索、知识库、我的状态、菜单和新建。首次使用可从云朵图标导入聊天。新建可记录身体、学习或压力。</p>');break;
  case 'spin':graph.set('spin',!graph.settings.spin);spinIcon();break;
  case 'setlayout':graph.set('layout',+id);break;
  case 'toggle':graph.set(id,!graph.settings[id]);displayMenu($('[data-a="display"]'));break;
@@ -1600,13 +1613,18 @@ async function action(cmd,el){
  default:await connectionsAction(a,id);break
  }}
 document.addEventListener('click',e=>{
+ if(inOpening)return;
  let el=e.target.closest('[data-a]'),phrase=e.target.closest('[data-phrase]');
  if(phrase){copy(phrase.dataset.phrase);return}
  if(e.target===shade){closePanel();return}
  if(el){if(!pop.hidden&&!el.closest('#pop')&&['layout','display','filter','profile'].includes(el.dataset.a)&&pop.dataset.for===el.dataset.a){pop.hidden=true;return}pop.dataset.for=el.dataset.a;action(el.dataset.a,el).catch(e=>toast(e.message));return}if(!e.target.closest('#pop'))pop.hidden=true
 });
 document.addEventListener('keydown',e=>{
- if(inOpening){if(e.key==='Escape'){e.preventDefault();endOpening()}else if((e.key==='Enter'||e.key===' ')&&e.target!==$('#audioToggle')){e.preventDefault();openingSound.tap()}return}
+ if(inOpening){
+  if(e.key==='Escape')e.preventDefault();
+  if((e.key==='Enter'||e.key===' ')&&e.target!==$('#audioToggle')){e.preventDefault();openingSound.tap()}
+  return
+ }
  if(e.key==='Escape'){if(!pop.hidden)pop.hidden=true;else if(!shade.hidden)closePanel();else if(document.body.classList.contains('clean'))action('full',document.querySelector('[data-a="full"]'));else if(category>=0)action('cat:-1');return}
  if(!shade.hidden){if(e.key==='Tab'){let focusables=[...panel.querySelectorAll('button,a,input,select,textarea')].filter(t=>t.offsetWidth&&!t.disabled);if(document.activeElement===focusables.at(-1)&&!e.shiftKey){focusables[0].focus();e.preventDefault()}else if((document.activeElement===focusables[0]||document.activeElement===panel)&&e.shiftKey){focusables.at(-1).focus();e.preventDefault()}}return}
  if(e.key==='/'&&currentView==='home'&&!document.body.classList.contains('clean')){e.preventDefault();compose();return}

@@ -1,5 +1,5 @@
 // Only the five public application files are cached, never user-selected files.
-const prefix='pickle-nebula-'+self.registration.scope+'-',cacheName=prefix+'2ea3f3fdac42af';
+const prefix='pickle-nebula-'+self.registration.scope+'-',cacheName=prefix+'60e8a438e41d50';
 const absolute=path=>new URL(path,self.registration.scope).href;
 const home=absolute('index.html');
 const files=['index.html','manifest.webmanifest','icon-192.png','icon-512.png','touch.png'].map(absolute);
